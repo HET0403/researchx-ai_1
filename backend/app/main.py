@@ -2,7 +2,7 @@
 import logging
 
 from fastapi import FastAPI
-
+from backend.app.api.routes.research import router as research_router
 from backend.app.config import get_settings
 from backend.app.api.routes.llm import router as llm_router
 
@@ -40,3 +40,4 @@ async def health_check():
 
 
 app.include_router(llm_router)
+app.include_router(research_router)
