@@ -41,3 +41,74 @@ class ResearchPlan(BaseModel):
             raise ValueError("Research plan items cannot be empty.")
 
         return cleaned
+
+class AcademicPaper(BaseModel):
+    title: str = Field(min_length=1)
+    authors: list[str] = Field(default_factory=list)
+    abstract: str | None = None
+
+    publication_year: int | None = None
+    source: str
+
+    url: str | None = None
+    pdf_url: str | None = None
+
+    doi: str | None = None
+    arxiv_id: str | None = None
+
+    citation_count: int | None = Field(
+        default=None,
+        ge=0,
+    )
+
+
+class DiscoveryRequest(BaseModel):
+    queries: list[str] = Field(
+        min_length=1,
+        max_length=6,
+    )
+
+    max_results_per_source: int = Field(
+        default=5,
+        ge=1,
+        le=10,
+    )
+
+    @field_validator("queries")
+    @classmethod
+    def validate_queries(
+        cls,
+        queries: list[str],
+    ) -> list[str]:
+        cleaned = [
+            query.strip()
+            for query in queries
+        ]
+
+        if any(not query for query in cleaned):
+            raise ValueError(
+                "Search queries cannot be empty."
+            )
+
+        return cleaned
+
+
+class DiscoveryResult(BaseModel):
+    queries: list[str]
+    papers: list[AcademicPaper]
+
+    successful_sources: list[str] = Field(
+        default_factory=list
+    )
+
+    failed_sources: list[str] = Field(
+        default_factory=list
+    )
+
+    warnings: list[str] = Field(
+        default_factory=list
+    )
+
+    @property
+    def total_papers(self) -> int:
+        return len(self.papers)
