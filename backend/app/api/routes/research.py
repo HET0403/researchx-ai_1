@@ -9,6 +9,13 @@ from backend.app.agents.planner import (
     PlanningAgent,
     PlanningAgentError,
 )
+from backend.app.agents.verification import (
+    ClaimVerificationAgent,
+)
+from backend.app.schemas.verification import (
+    VerificationRequest,
+    VerificationResult,
+)
 from backend.app.api.dependencies import get_llm_provider
 from backend.app.graph.workflow import (
     run_full_research_workflow,
@@ -185,11 +192,38 @@ async def start_research(
         )
 
     return {
-        "topic": state["topic"],
-        "current_agent": state["current_agent"],
-        "research_plan": state["research_plan"],
-        "discovery_result": discovery_result,
-        "document_results": state["document_results"],
-        "evidence_result": state["evidence_result"],
-        "warnings": state.get("errors", []),
-    }
+    "topic": state["topic"],
+    "current_agent": state.get("current_agent"),
+    "research_plan": state.get("research_plan"),
+    "discovery_result": state.get("discovery_result"),
+    "document_results": state.get("document_results"),
+    "evidence_result": state.get("evidence_result"),
+    "verification_result": state.get(
+        "verification_result"
+    ),
+    "warnings": state.get("errors", []),
+}
+@router.post(
+    "/verify-claims",
+    response_model=VerificationResult,
+)
+async def verify_claims(
+    request: VerificationRequest,
+    provider: LLMProvider = Depends(get_llm_provider),
+) -> VerificationResult:
+    agent = ClaimVerificationAgent(
+        provider=provider
+    )
+
+    try:
+        return await agent.run(request)
+
+    except Exception:
+        logger.exception(
+            "Claim verification endpoint failed."
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Claim verification failed.",
+        )

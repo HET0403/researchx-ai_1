@@ -9,7 +9,14 @@ from backend.app.graph.state import ResearchState
 from backend.app.providers.llm.base import LLMProvider
 from backend.app.services.discovery import AcademicDiscoveryService
 from backend.app.services.document_processing import DocumentProcessingService
-
+from backend.app.graph.nodes import (
+    claim_verification_node,
+    discovery_node,
+    document_processing_node,
+    evidence_extraction_node,
+    planning_node,
+    claim_verification_node,
+)
 
 async def run_planning_workflow(
     topic: str,
@@ -70,6 +77,12 @@ async def run_full_research_workflow(
         state=state,
         provider=provider,
     )
+    verification_update = await claim_verification_node(
+        state=state,
+        provider=provider,
+    )
+
+    state.update(verification_update)
 
     state["current_agent"] = "research_workflow_completed"
 

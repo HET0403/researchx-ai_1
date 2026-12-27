@@ -8,7 +8,12 @@ from backend.app.schemas.evidence import EvidenceExtractionRequest
 from backend.app.schemas.research import DiscoveryRequest, ResearchRequest
 from backend.app.services.discovery import AcademicDiscoveryService
 from backend.app.services.document_processing import DocumentProcessingService
-
+from backend.app.agents.verification import (
+    ClaimVerificationAgent,
+)
+from backend.app.schemas.verification import (
+    VerificationRequest,
+)
 
 async def planning_node(
     state: ResearchState,
@@ -103,6 +108,50 @@ async def evidence_extraction_node(
         **state,
         "evidence_result": result,
         "current_agent": "evidence_extraction_agent",
+        "errors": [
+            *state.get("errors", []),
+            *result.warnings,
+        ],
+    }
+
+async def claim_verification_node(
+    state: ResearchState,
+    provider: LLMProvider,
+) -> dict:
+    evidence_result = state.get("evidence_result")
+    document_results = state.get("document_results")
+
+    if evidence_result is None:
+        raise ValueError(
+            "Evidence extraction result is required."
+        )
+
+    if document_results is None:
+        raise ValueError(
+            "Processed documents are required."
+        )
+
+    evidence = [
+        item
+        for paper_result in evidence_result.paper_results
+        for item in paper_result.evidence
+    ]
+
+    agent = ClaimVerificationAgent(
+        provider=provider
+    )
+
+    result = await agent.run(
+        VerificationRequest(
+            topic=state["topic"],
+            evidence=evidence,
+            documents=document_results,
+        )
+    )
+
+    return {
+        "verification_result": result,
+        "current_agent": "claim_verification_agent",
         "errors": [
             *state.get("errors", []),
             *result.warnings,

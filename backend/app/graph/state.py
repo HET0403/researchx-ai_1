@@ -7,12 +7,13 @@ from backend.app.schemas.research import (
 )
 from backend.app.schemas.document import ProcessedDocument
 from backend.app.schemas.evidence import EvidenceExtractionResult
-
+from backend.app.schemas.verification import VerificationResult
 
 class ResearchState(TypedDict, total=False):
     topic: str
     research_plan: ResearchPlan
     discovery_result: DiscoveryResult
+    verification_result: VerificationResult
     document_results: list[ProcessedDocument]
     evidence_result: EvidenceExtractionResult
     current_agent: str
