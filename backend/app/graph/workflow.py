@@ -1,41 +1,55 @@
+
 from backend.app.graph.nodes import (
     discovery_node,
+    document_processing_node,
+    evidence_extraction_node,
+    planning_node,
 )
-
-from backend.app.services.discovery import (
-    AcademicDiscoveryService,
-)
-from backend.app.graph.nodes import planning_node
 from backend.app.graph.state import ResearchState
 from backend.app.providers.llm.base import LLMProvider
+from backend.app.services.discovery import AcademicDiscoveryService
+from backend.app.services.document_processing import DocumentProcessingService
 
 
 async def run_planning_workflow(
     topic: str,
     provider: LLMProvider,
 ) -> ResearchState:
-    """
-    Run the initial ResearchX planning workflow.
-    """
-
     initial_state: ResearchState = {
         "topic": topic,
         "current_agent": "initialization",
         "errors": [],
     }
 
-    result = await planning_node(
-        initial_state,
-        provider,
-    )
+    return await planning_node(initial_state, provider)
 
-    return result
 
 async def run_discovery_workflow(
     topic: str,
     provider: LLMProvider,
     discovery_service: AcademicDiscoveryService,
 ) -> ResearchState:
+    state = await run_planning_workflow(
+        topic=topic,
+        provider=provider,
+    )
+
+    return await discovery_node(
+        state=state,
+        service=discovery_service,
+    )
+
+
+async def run_full_research_workflow(
+    topic: str,
+    provider: LLMProvider,
+    discovery_service: AcademicDiscoveryService,
+    document_service: DocumentProcessingService,
+) -> ResearchState:
+    """
+    Execute the complete Phase 5 workflow:
+    planning -> discovery -> PDF processing -> evidence extraction.
+    """
 
     state = await run_planning_workflow(
         topic=topic,
@@ -46,5 +60,17 @@ async def run_discovery_workflow(
         state=state,
         service=discovery_service,
     )
+
+    state = await document_processing_node(
+        state=state,
+        service=document_service,
+    )
+
+    state = await evidence_extraction_node(
+        state=state,
+        provider=provider,
+    )
+
+    state["current_agent"] = "research_workflow_completed"
 
     return state

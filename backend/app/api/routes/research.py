@@ -1,38 +1,37 @@
 
 import logging
-from backend.app.agents.discovery import (
-    DiscoveryAgent,
-)
-from backend.app.graph.workflow import (
-    run_discovery_workflow,
-)
-from backend.app.providers.academic.factory import (
-    create_discovery_service,
-)
 
-from backend.app.schemas.research import (
-    DiscoveryRequest,
-    DiscoveryResult,
-)
-
-from backend.app.services.discovery import (
-    AcademicDiscoveryService,
-)
 from fastapi import APIRouter, Depends, HTTPException
 
-from backend.app.api.dependencies import get_llm_provider
+from backend.app.agents.discovery import DiscoveryAgent
+from backend.app.agents.evidence import EvidenceExtractionAgent
 from backend.app.agents.planner import (
     PlanningAgent,
     PlanningAgentError,
+)
+from backend.app.api.dependencies import get_llm_provider
+from backend.app.graph.workflow import (
+    run_full_research_workflow,
+)
+from backend.app.providers.academic.factory import (
+    create_discovery_service,
 )
 from backend.app.providers.llm.base import (
     LLMProvider,
     LLMProviderError,
 )
+from backend.app.schemas.evidence import (
+    EvidenceExtractionRequest,
+    EvidenceExtractionResult,
+)
 from backend.app.schemas.research import (
+    DiscoveryRequest,
+    DiscoveryResult,
     ResearchPlan,
     ResearchRequest,
 )
+from backend.app.services.discovery import AcademicDiscoveryService
+from backend.app.services.document_processing import DocumentProcessingService
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +39,15 @@ router = APIRouter(
     prefix="/api/v1/research",
     tags=["Research"],
 )
+
+
 def get_discovery_service() -> AcademicDiscoveryService:
     return create_discovery_service()
+
+
+def get_document_processing_service() -> DocumentProcessingService:
+    return DocumentProcessingService()
+
 
 @router.post("/plan", response_model=ResearchPlan)
 async def create_research_plan(
@@ -67,97 +73,114 @@ async def create_research_plan(
             detail="A valid research plan could not be generated.",
         )
 
-@router.post(
-    "/discover",
-    response_model=DiscoveryResult,
-)
+
+@router.post("/discover", response_model=DiscoveryResult)
 async def discover_research_papers(
     request: DiscoveryRequest,
     service: AcademicDiscoveryService = Depends(
         get_discovery_service
     ),
 ):
-    agent = DiscoveryAgent(
-        service=service
-    )
-
+    agent = DiscoveryAgent(service=service)
     result = await agent.run(request)
 
     if not result.successful_sources:
         raise HTTPException(
             status_code=503,
             detail={
-                "message": (
-                    "All academic discovery "
-                    "sources are unavailable."
-                ),
-                "failed_sources": (
-                    result.failed_sources
-                ),
+                "message": "All academic discovery sources are unavailable.",
+                "failed_sources": result.failed_sources,
                 "warnings": result.warnings,
             },
         )
 
     return result
 
+
 @router.post(
-    "/start",
+    "/extract-evidence",
+    response_model=EvidenceExtractionResult,
 )
-async def start_research(
-    request: ResearchRequest,
-    provider: LLMProvider = Depends(
-        get_llm_provider
-    ),
-    service: AcademicDiscoveryService = Depends(
-        get_discovery_service
-    ),
+async def extract_research_evidence(
+    request: EvidenceExtractionRequest,
+    provider: LLMProvider = Depends(get_llm_provider),
 ):
+    """
+    Extract evidence from documents that have already been processed.
+    """
+
+    agent = EvidenceExtractionAgent(provider)
 
     try:
-        state = await run_discovery_workflow(
+        return await agent.run(request)
+
+    except LLMProviderError:
+        logger.exception("Evidence extraction provider failed")
+        raise HTTPException(
+            status_code=502,
+            detail="The AI provider could not complete evidence extraction.",
+        )
+
+    except Exception:
+        logger.exception("Evidence extraction failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Evidence extraction could not be completed.",
+        )
+
+
+@router.post("/start")
+async def start_research(
+    request: ResearchRequest,
+    provider: LLMProvider = Depends(get_llm_provider),
+    discovery_service: AcademicDiscoveryService = Depends(
+        get_discovery_service
+    ),
+    document_service: DocumentProcessingService = Depends(
+        get_document_processing_service
+    ),
+):
+    """
+    Run planning, discovery, PDF processing and evidence extraction.
+    """
+
+    try:
+        state = await run_full_research_workflow(
             topic=request.topic,
             provider=provider,
-            discovery_service=service,
+            discovery_service=discovery_service,
+            document_service=document_service,
         )
 
     except LLMProviderError:
-        logger.exception(
-            "Research planning provider failed"
-        )
-
+        logger.exception("Research workflow LLM provider failed")
         raise HTTPException(
             status_code=502,
-            detail="Research planning failed.",
+            detail="The AI provider could not complete the research workflow.",
         )
 
     except PlanningAgentError:
-        logger.exception(
-            "Research planning validation failed"
-        )
-
+        logger.exception("Research planning validation failed")
         raise HTTPException(
             status_code=502,
-            detail=(
-                "A valid research plan "
-                "could not be generated."
-            ),
+            detail="A valid research plan could not be generated.",
         )
 
-    discovery_result = state[
-        "discovery_result"
-    ]
+    except Exception:
+        logger.exception("Research workflow failed")
+        raise HTTPException(
+            status_code=500,
+            detail="The research workflow could not be completed.",
+        )
+
+    discovery_result = state["discovery_result"]
 
     if not discovery_result.successful_sources:
         raise HTTPException(
             status_code=503,
             detail={
-                "message": (
-                    "All academic discovery "
-                    "sources are unavailable."
-                ),
-                "failed_sources": (
-                    discovery_result.failed_sources
-                ),
+                "message": "All academic discovery sources are unavailable.",
+                "failed_sources": discovery_result.failed_sources,
             },
         )
 
@@ -166,4 +189,7 @@ async def start_research(
         "current_agent": state["current_agent"],
         "research_plan": state["research_plan"],
         "discovery_result": discovery_result,
+        "document_results": state["document_results"],
+        "evidence_result": state["evidence_result"],
+        "warnings": state.get("errors", []),
     }
