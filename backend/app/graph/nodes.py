@@ -8,6 +8,8 @@ from backend.app.schemas.evidence import EvidenceExtractionRequest
 from backend.app.schemas.research import DiscoveryRequest, ResearchRequest
 from backend.app.services.discovery import AcademicDiscoveryService
 from backend.app.services.document_processing import DocumentProcessingService
+from backend.app.agents.contradiction import ContradictionAgent
+from backend.app.schemas.contradiction import ContradictionRequest
 from backend.app.agents.verification import (
     ClaimVerificationAgent,
 )
@@ -152,6 +154,47 @@ async def claim_verification_node(
     return {
         "verification_result": result,
         "current_agent": "claim_verification_agent",
+        "errors": [
+            *state.get("errors", []),
+            *result.warnings,
+        ],
+    }
+
+async def contradiction_detection_node(
+    state: ResearchState,
+    provider: LLMProvider,
+) -> dict:
+    verification_result = state.get(
+        "verification_result"
+    )
+
+    if verification_result is None:
+        raise ValueError(
+            "Verification result is required "
+            "before contradiction detection."
+        )
+
+    verified_claims = [
+        claim
+        for paper_result in verification_result.paper_results
+        for claim in paper_result.verified_claims
+    ]
+
+    agent = ContradictionAgent(
+        provider=provider
+    )
+
+    result = await agent.run(
+        ContradictionRequest(
+            topic=state["topic"],
+            verified_claims=verified_claims,
+            max_comparisons=10,
+        )
+    )
+
+    return {
+        "contradiction_result": result,
+        "current_agent": "contradiction_agent",
         "errors": [
             *state.get("errors", []),
             *result.warnings,

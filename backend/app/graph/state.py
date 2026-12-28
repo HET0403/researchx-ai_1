@@ -8,6 +8,8 @@ from backend.app.schemas.research import (
 from backend.app.schemas.document import ProcessedDocument
 from backend.app.schemas.evidence import EvidenceExtractionResult
 from backend.app.schemas.verification import VerificationResult
+from backend.app.schemas.contradiction import ContradictionResult
+
 
 class ResearchState(TypedDict, total=False):
     topic: str
@@ -18,3 +20,4 @@ class ResearchState(TypedDict, total=False):
     evidence_result: EvidenceExtractionResult
     current_agent: str
     errors: list[str]
+    contradiction_result: ContradictionResult

@@ -29,7 +29,10 @@ class GeminiProvider:
         self.fallback_model = "gemini-3.5-flash-lite"
 
         self.client = genai.Client(
-            api_key=settings.gemini_api_key.get_secret_value()
+            api_key=settings.gemini_api_key.get_secret_value(),
+            http_options=types.HttpOptions(
+            timeout=90_000,
+    ),
         )
 
         self.temperature = settings.llm_temperature

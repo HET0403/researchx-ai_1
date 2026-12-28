@@ -9,6 +9,14 @@ from backend.app.agents.planner import (
     PlanningAgent,
     PlanningAgentError,
 )
+from backend.app.agents.contradiction import (
+    ContradictionAgent,
+)
+
+from backend.app.schemas.contradiction import (
+    ContradictionRequest,
+    ContradictionResult,
+)
 from backend.app.agents.verification import (
     ClaimVerificationAgent,
 )
@@ -201,6 +209,9 @@ async def start_research(
     "verification_result": state.get(
         "verification_result"
     ),
+    "contradiction_result": state.get(
+    "contradiction_result"
+),
     "warnings": state.get("errors", []),
 }
 @router.post(
@@ -226,4 +237,31 @@ async def verify_claims(
         raise HTTPException(
             status_code=500,
             detail="Claim verification failed.",
+        )
+
+@router.post(
+    "/detect-contradictions",
+    response_model=ContradictionResult,
+)
+async def detect_contradictions(
+    request: ContradictionRequest,
+    provider: LLMProvider = Depends(
+        get_llm_provider
+    ),
+) -> ContradictionResult:
+    agent = ContradictionAgent(
+        provider=provider
+    )
+
+    try:
+        return await agent.run(request)
+
+    except Exception:
+        logger.exception(
+            "Contradiction detection endpoint failed."
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Contradiction detection failed.",
         )

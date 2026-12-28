@@ -1,4 +1,5 @@
 
+from backend.app.graph import state
 from backend.app.graph.nodes import (
     discovery_node,
     document_processing_node,
@@ -16,6 +17,7 @@ from backend.app.graph.nodes import (
     evidence_extraction_node,
     planning_node,
     claim_verification_node,
+    contradiction_detection_node,
 )
 
 async def run_planning_workflow(
@@ -83,6 +85,18 @@ async def run_full_research_workflow(
     )
 
     state.update(verification_update)
+
+
+    # Phase 7: Cross-paper contradiction detection
+
+    contradiction_update = (
+    await contradiction_detection_node(
+        state,
+        provider,
+    )
+)
+
+    state.update(contradiction_update)
 
     state["current_agent"] = "research_workflow_completed"
 
