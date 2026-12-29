@@ -12,6 +12,11 @@ from backend.app.agents.planner import (
 from backend.app.agents.contradiction import (
     ContradictionAgent,
 )
+from backend.app.agents.credibility import CredibilityAssessmentAgent
+from backend.app.schemas.credibility import (
+    CredibilityAssessmentRequest,
+    CredibilityAssessmentResult,
+)
 
 from backend.app.schemas.contradiction import (
     ContradictionRequest,
@@ -212,6 +217,7 @@ async def start_research(
     "contradiction_result": state.get(
     "contradiction_result"
 ),
+    "credibility_result": state.get("credibility_result"),
     "warnings": state.get("errors", []),
 }
 @router.post(
@@ -238,6 +244,25 @@ async def verify_claims(
             status_code=500,
             detail="Claim verification failed.",
         )
+
+@router.post(
+    "/assess-credibility",
+    response_model=CredibilityAssessmentResult,
+)
+async def assess_research_credibility(
+    request: CredibilityAssessmentRequest,
+) -> CredibilityAssessmentResult:
+    """Run deterministic credibility assessment without an LLM call."""
+    agent = CredibilityAssessmentAgent()
+    try:
+        return await agent.run(request)
+    except Exception:
+        logger.exception("Credibility assessment endpoint failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Credibility assessment failed.",
+        )
+
 
 @router.post(
     "/detect-contradictions",

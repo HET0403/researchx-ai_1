@@ -18,6 +18,7 @@ from backend.app.graph.nodes import (
     planning_node,
     claim_verification_node,
     contradiction_detection_node,
+    credibility_assessment_node,
 )
 
 async def run_planning_workflow(
@@ -97,6 +98,10 @@ async def run_full_research_workflow(
 )
 
     state.update(contradiction_update)
+
+    # Phase 8: Deterministic credibility assessment
+    credibility_update = await credibility_assessment_node(state)
+    state.update(credibility_update)
 
     state["current_agent"] = "research_workflow_completed"
 

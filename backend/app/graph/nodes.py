@@ -9,7 +9,9 @@ from backend.app.schemas.research import DiscoveryRequest, ResearchRequest
 from backend.app.services.discovery import AcademicDiscoveryService
 from backend.app.services.document_processing import DocumentProcessingService
 from backend.app.agents.contradiction import ContradictionAgent
+from backend.app.agents.credibility import CredibilityAssessmentAgent
 from backend.app.schemas.contradiction import ContradictionRequest
+from backend.app.schemas.credibility import CredibilityAssessmentRequest
 from backend.app.agents.verification import (
     ClaimVerificationAgent,
 )
@@ -195,6 +197,42 @@ async def contradiction_detection_node(
     return {
         "contradiction_result": result,
         "current_agent": "contradiction_agent",
+        "errors": [
+            *state.get("errors", []),
+            *result.warnings,
+        ],
+    }
+
+async def credibility_assessment_node(
+    state: ResearchState,
+) -> dict:
+    verification_result = state.get("verification_result")
+    if verification_result is None:
+        raise ValueError(
+            "Verification result is required before credibility assessment."
+        )
+
+    discovery_result = state.get("discovery_result")
+    papers = discovery_result.papers if discovery_result else []
+
+    verified_claims = [
+        claim
+        for paper_result in verification_result.paper_results
+        for claim in paper_result.verified_claims
+    ]
+
+    agent = CredibilityAssessmentAgent()
+    result = await agent.run(
+        CredibilityAssessmentRequest(
+            topic=state["topic"],
+            papers=papers,
+            verified_claims=verified_claims,
+        )
+    )
+
+    return {
+        "credibility_result": result,
+        "current_agent": "credibility_assessment_agent",
         "errors": [
             *state.get("errors", []),
             *result.warnings,

@@ -9,6 +9,7 @@ from backend.app.schemas.document import ProcessedDocument
 from backend.app.schemas.evidence import EvidenceExtractionResult
 from backend.app.schemas.verification import VerificationResult
 from backend.app.schemas.contradiction import ContradictionResult
+from backend.app.schemas.credibility import CredibilityAssessmentResult
 
 
 class ResearchState(TypedDict, total=False):
@@ -21,3 +22,4 @@ class ResearchState(TypedDict, total=False):
     current_agent: str
     errors: list[str]
     contradiction_result: ContradictionResult
+    credibility_result: CredibilityAssessmentResult
