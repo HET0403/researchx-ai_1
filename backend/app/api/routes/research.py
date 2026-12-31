@@ -1,3 +1,8 @@
+from backend.app.schemas.knowledge_gap import (
+    KnowledgeGapRequest,
+    KnowledgeGapResult,
+)
+from backend.app.agents.knowledge_gap import KnowledgeGapAgent
 
 import logging
 
@@ -218,6 +223,7 @@ async def start_research(
     "contradiction_result"
 ),
     "credibility_result": state.get("credibility_result"),
+        "knowledge_gap_result": state.get("knowledge_gap_result"),
     "warnings": state.get("errors", []),
 }
 @router.post(
@@ -289,4 +295,32 @@ async def detect_contradictions(
         raise HTTPException(
             status_code=500,
             detail="Contradiction detection failed.",
+        )
+
+@router.post(
+    "/detect-knowledge-gaps",
+    response_model=KnowledgeGapResult,
+)
+async def detect_knowledge_gaps(
+    request: KnowledgeGapRequest,
+) -> KnowledgeGapResult:
+    """
+    Identify observed knowledge gaps and generate
+    prioritized research opportunities.
+
+    This endpoint performs deterministic analysis
+    without additional LLM or external API calls.
+    """
+    agent = KnowledgeGapAgent()
+
+    try:
+        return await agent.run(request)
+
+    except Exception:
+        logger.exception(
+            "Knowledge gap detection endpoint failed."
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Knowledge gap detection failed.",
         )

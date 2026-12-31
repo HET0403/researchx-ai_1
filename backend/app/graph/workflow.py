@@ -19,6 +19,7 @@ from backend.app.graph.nodes import (
     claim_verification_node,
     contradiction_detection_node,
     credibility_assessment_node,
+    knowledge_gap_detection_node,
 )
 
 async def run_planning_workflow(
@@ -57,8 +58,16 @@ async def run_full_research_workflow(
     document_service: DocumentProcessingService,
 ) -> ResearchState:
     """
-    Execute the complete Phase 5 workflow:
-    planning -> discovery -> PDF processing -> evidence extraction.
+    Execute the complete ResearchX research workflow:
+
+    planning
+    -> academic discovery
+    -> document processing
+    -> evidence extraction
+    -> claim verification
+    -> contradiction detection
+    -> credibility assessment
+    -> knowledge gap discovery.
     """
 
     state = await run_planning_workflow(
@@ -99,10 +108,17 @@ async def run_full_research_workflow(
 
     state.update(contradiction_update)
 
-    # Phase 8: Deterministic credibility assessment
+        # Phase 8: Deterministic credibility assessment
     credibility_update = await credibility_assessment_node(state)
     state.update(credibility_update)
 
+    # Phase 9: Knowledge gap discovery
+    knowledge_gap_update = await knowledge_gap_detection_node(
+        state
+    )
+    state.update(knowledge_gap_update)
+
+    # All research intelligence stages completed
     state["current_agent"] = "research_workflow_completed"
 
     return state

@@ -10,7 +10,7 @@ from backend.app.schemas.evidence import EvidenceExtractionResult
 from backend.app.schemas.verification import VerificationResult
 from backend.app.schemas.contradiction import ContradictionResult
 from backend.app.schemas.credibility import CredibilityAssessmentResult
-
+from backend.app.schemas.knowledge_gap import KnowledgeGapResult
 
 class ResearchState(TypedDict, total=False):
     topic: str
@@ -23,3 +23,4 @@ class ResearchState(TypedDict, total=False):
     errors: list[str]
     contradiction_result: ContradictionResult
     credibility_result: CredibilityAssessmentResult
+    knowledge_gap_result: KnowledgeGapResult

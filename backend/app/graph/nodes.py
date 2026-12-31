@@ -18,6 +18,13 @@ from backend.app.agents.verification import (
 from backend.app.schemas.verification import (
     VerificationRequest,
 )
+from backend.app.agents.knowledge_gap import KnowledgeGapAgent
+
+from backend.app.schemas.knowledge_gap import (
+    KnowledgeGapRequest,
+)
+
+
 
 async def planning_node(
     state: ResearchState,
@@ -233,6 +240,44 @@ async def credibility_assessment_node(
     return {
         "credibility_result": result,
         "current_agent": "credibility_assessment_agent",
+        "errors": [
+            *state.get("errors", []),
+            *result.warnings,
+        ],
+    }
+
+async def knowledge_gap_detection_node(
+    state: ResearchState,
+) -> dict:
+    """
+    Identify observed knowledge gaps and generate
+    prioritized research opportunities from the
+    existing research intelligence results.
+
+    This node performs deterministic analysis without
+    additional LLM or external API calls.
+    """
+
+    agent = KnowledgeGapAgent()
+
+    result = await agent.run(
+        KnowledgeGapRequest(
+            topic=state["topic"],
+            verification_result=state.get(
+                "verification_result"
+            ),
+            contradiction_result=state.get(
+                "contradiction_result"
+            ),
+            credibility_result=state.get(
+                "credibility_result"
+            ),
+        )
+    )
+
+    return {
+        "knowledge_gap_result": result,
+        "current_agent": "knowledge_gap_agent",
         "errors": [
             *state.get("errors", []),
             *result.warnings,
