@@ -5,8 +5,9 @@ from fastapi import FastAPI
 from backend.app.api.routes.research import router as research_router
 from backend.app.config import get_settings
 from backend.app.api.routes.llm import router as llm_router
-
-
+from backend.app.api.routes.research_memory import (
+    router as research_memory_router,
+)
 settings = get_settings()
 
 logging.basicConfig(
@@ -20,6 +21,8 @@ app = FastAPI(
     description="Autonomous Research and Evidence Intelligence Platform",
     debug=settings.debug
 )
+
+app.include_router(research_memory_router)
 
 
 @app.get("/", tags=["System"])

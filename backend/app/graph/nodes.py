@@ -15,6 +15,14 @@ from backend.app.schemas.credibility import CredibilityAssessmentRequest
 from backend.app.agents.verification import (
     ClaimVerificationAgent,
 )
+from backend.app.agents.research_memory import ResearchMemoryAgent
+
+from backend.app.schemas.research_memory import (
+    MemoryCreateRequest,
+    MemorySource,
+    MemoryType,
+)
+from backend.app.services.research_memory import ResearchMemoryService
 from backend.app.schemas.verification import (
     VerificationRequest,
 )
@@ -32,7 +40,10 @@ async def planning_node(
 ) -> ResearchState:
     topic = state["topic"]
 
-    planner = PlanningAgent(provider)
+    planner = PlanningAgent(
+    provider,
+    memory_context=state.get("retrieved_memories", []),
+)
     plan = await planner.run(ResearchRequest(topic=topic))
 
     return {
@@ -282,4 +293,175 @@ async def knowledge_gap_detection_node(
             *state.get("errors", []),
             *result.warnings,
         ],
+    }
+
+
+async def research_memory_storage_node(
+    state: ResearchState,
+    service: ResearchMemoryService | None = None,
+) -> dict:
+    """Persist completed research outputs with their source references."""
+
+    memory_service = service or ResearchMemoryService()
+    topic = state["topic"]
+    requests: list[MemoryCreateRequest] = []
+
+    # Store the research topic.
+    requests.append(
+        MemoryCreateRequest(
+            topic=topic,
+            memory_type=MemoryType.RESEARCH_TOPIC,
+            content=f"Research completed for topic: {topic}",
+            metadata={"stage": "completed_research"},
+        )
+    )
+
+    # Store verified claims.
+    verification = state.get("verification_result")
+    if verification:
+        for paper in verification.paper_results:
+            for claim in paper.verified_claims:
+                sources = [
+                    MemorySource(
+                        paper_title=claim.paper_title,
+                        source_url=claim.source_url,
+                        doi=claim.doi,
+                        arxiv_id=claim.arxiv_id,
+                        page_number=claim.page_number,
+                        chunk_id=claim.chunk_id,
+                    )
+                ]
+
+                requests.append(
+                    MemoryCreateRequest(
+                        topic=topic,
+                        memory_type=MemoryType.VERIFIED_CLAIM,
+                        content=(
+                            f"Claim: {claim.claim}\n"
+                            f"Status: {claim.status.value}\n"
+                            f"Reasoning: {claim.reasoning}"
+                        )[:10000],
+                        sources=sources,
+                        metadata={
+                            "confidence": claim.confidence,
+                            "method": claim.method,
+                            "limitations": claim.limitations,
+                        },
+                    )
+                )
+
+    # Store cross-paper comparisons and contradictions.
+    contradiction = state.get("contradiction_result")
+    if contradiction:
+        for comparison in contradiction.comparisons:
+            sources = [
+                MemorySource(
+                    paper_title=reference.paper_title,
+                    source_url=reference.source_url,
+                    doi=reference.doi,
+                    arxiv_id=reference.arxiv_id,
+                    page_number=reference.page_number,
+                    chunk_id=reference.chunk_id,
+                )
+                for reference in (
+                    comparison.claim_a,
+                    comparison.claim_b,
+                )
+            ]
+
+            requests.append(
+                MemoryCreateRequest(
+                    topic=topic,
+                    memory_type=MemoryType.CONTRADICTION,
+                    content=(
+                        f"Claim A: {comparison.claim_a.claim}\n"
+                        f"Claim B: {comparison.claim_b.claim}\n"
+                        f"Relationship: {comparison.relationship.value}\n"
+                        f"Explanation: {comparison.explanation}"
+                    )[:10000],
+                    sources=sources,
+                    metadata={
+                        "confidence": comparison.confidence,
+                        "status": comparison.status.value,
+                        "differences": comparison.differences,
+                        "contextual_factors": comparison.contextual_factors,
+                    },
+                )
+            )
+
+    # Store identified knowledge gaps.
+    knowledge_gaps = state.get("knowledge_gap_result")
+    if knowledge_gaps:
+        for gap in knowledge_gaps.gaps:
+            sources = [
+                MemorySource(
+                    paper_title=source.paper_title,
+                    source_url=source.source_url,
+                    doi=source.doi,
+                    arxiv_id=source.arxiv_id,
+                    page_number=source.page_number,
+                    chunk_id=source.chunk_id,
+                )
+                for source in gap.sources
+            ]
+
+            requests.append(
+                MemoryCreateRequest(
+                    topic=topic,
+                    memory_type=MemoryType.KNOWLEDGE_GAP,
+                    content=(
+                        f"{gap.title}\n{gap.description}"
+                    )[:10000],
+                    sources=sources,
+                    metadata={
+                        "gap_id": gap.gap_id,
+                        "gap_type": gap.gap_type.value,
+                        "priority": gap.priority.value,
+                        "priority_score": gap.priority_score,
+                        "priority_reason": gap.priority_reason,
+                        "limitations": gap.limitations,
+                    },
+                )
+            )
+
+        # Store research opportunities.
+        for opportunity in knowledge_gaps.opportunities:
+            sources = [
+                MemorySource(
+                    paper_title=source.paper_title,
+                    source_url=source.source_url,
+                    doi=source.doi,
+                    arxiv_id=source.arxiv_id,
+                    page_number=source.page_number,
+                    chunk_id=source.chunk_id,
+                )
+                for source in opportunity.sources
+            ]
+
+            requests.append(
+                MemoryCreateRequest(
+                    topic=topic,
+                    memory_type=MemoryType.RESEARCH_OPPORTUNITY,
+                    content=(
+                        f"Research question: {opportunity.research_question}\n"
+                        f"Rationale: {opportunity.rationale}"
+                    )[:10000],
+                    sources=sources,
+                    metadata={
+                        "opportunity_id": opportunity.opportunity_id,
+                        "priority": opportunity.priority.value,
+                        "priority_score": opportunity.priority_score,
+                        "gap_ids": opportunity.gap_ids,
+                    },
+                )
+            )
+
+    stored_memories = [
+        memory_service.store(request)
+        for request in requests
+    ]
+
+    return {
+        "memory_results": stored_memories,
+        "current_agent": "research_memory_storage_agent",
     }

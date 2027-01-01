@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ResearchX persistent memory database
+data/*.sqlite3
+data/*.db
+*.sqlite3-journal

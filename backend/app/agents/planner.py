@@ -3,7 +3,7 @@ import json
 import logging
 
 from pydantic import ValidationError
-
+from backend.app.schemas.research_memory import ResearchMemory
 from backend.app.agents.base import BaseAgent
 from backend.app.agents.prompts.planner_prompt import (
     PLANNER_SYSTEM_PROMPT,
@@ -29,8 +29,13 @@ class PlanningAgent(
 ):
     name = "planning_agent"
 
-    def __init__(self, provider: LLMProvider):
+    def __init__(
+        self,
+        provider: LLMProvider,
+        memory_context: list[ResearchMemory] | None = None,
+    ):
         self.provider = provider
+        self.memory_context = memory_context or []
 
     @staticmethod
     def _parse_response(response: str) -> ResearchPlan:
@@ -72,6 +77,30 @@ class PlanningAgent(
             f"Create a detailed academic research plan "
             f"for the following topic:\n\n{topic}"
         )
+
+        if self.memory_context:
+            memory_lines = []
+
+            for memory in self.memory_context[:5]:
+                source_titles = ", ".join(
+                    source.paper_title
+                    for source in memory.sources[:3]
+                )
+
+                memory_lines.append(
+                    f"- Type: {memory.memory_type.value}\n"
+                    f"  Topic: {memory.topic}\n"
+                    f"  Content: {memory.content[:1200]}\n"
+                    f"  Sources: {source_titles or 'Not recorded'}"
+                )
+
+            prompt += (
+                "\n\nHistorical ResearchX memory (for context only):\n"
+                + "\n".join(memory_lines)
+                + "\n\nImportant: Historical memory is not new evidence. "
+                "Do not treat old findings as independently verified "
+                "for this research. Identify what needs fresh verification."
+            )
 
         for attempt in range(2):
             try:

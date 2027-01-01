@@ -6,6 +6,7 @@ from backend.app.graph.nodes import (
     evidence_extraction_node,
     planning_node,
 )
+from backend.app.services.research_memory import ResearchMemoryService
 from backend.app.graph.state import ResearchState
 from backend.app.providers.llm.base import LLMProvider
 from backend.app.services.discovery import AcademicDiscoveryService
@@ -20,20 +21,29 @@ from backend.app.graph.nodes import (
     contradiction_detection_node,
     credibility_assessment_node,
     knowledge_gap_detection_node,
+    research_memory_storage_node,
 )
 
 async def run_planning_workflow(
     topic: str,
     provider: LLMProvider,
+    memory_service: ResearchMemoryService | None = None,
 ) -> ResearchState:
+    service = memory_service or ResearchMemoryService()
+
+    memory_result = service.retrieve(
+        query=topic,
+        limit=5,
+    )
+
     initial_state: ResearchState = {
         "topic": topic,
         "current_agent": "initialization",
         "errors": [],
+        "retrieved_memories": memory_result.memories,
     }
 
     return await planning_node(initial_state, provider)
-
 
 async def run_discovery_workflow(
     topic: str,
@@ -56,6 +66,7 @@ async def run_full_research_workflow(
     provider: LLMProvider,
     discovery_service: AcademicDiscoveryService,
     document_service: DocumentProcessingService,
+    memory_service: ResearchMemoryService | None = None,
 ) -> ResearchState:
     """
     Execute the complete ResearchX research workflow:
@@ -70,11 +81,13 @@ async def run_full_research_workflow(
     -> knowledge gap discovery.
     """
 
+    service = memory_service or ResearchMemoryService()
+
     state = await run_planning_workflow(
         topic=topic,
         provider=provider,
+        memory_service=service,
     )
-
     state = await discovery_node(
         state=state,
         service=discovery_service,
@@ -113,12 +126,14 @@ async def run_full_research_workflow(
     state.update(credibility_update)
 
     # Phase 9: Knowledge gap discovery
-    knowledge_gap_update = await knowledge_gap_detection_node(
-        state
-    )
+    knowledge_gap_update = await knowledge_gap_detection_node(state)
     state.update(knowledge_gap_update)
 
-    # All research intelligence stages completed
-    state["current_agent"] = "research_workflow_completed"
+    memory_update = await research_memory_storage_node(
+    state,
+    service=service,
+)
+    state.update(memory_update)
 
+    state["current_agent"] = "research_workflow_completed"
     return state
