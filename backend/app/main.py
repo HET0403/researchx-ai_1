@@ -8,6 +8,7 @@ from backend.app.api.routes.llm import router as llm_router
 from backend.app.api.routes.research_memory import (
     router as research_memory_router,
 )
+from backend.app.api.routes.reports import router as reports_router
 settings = get_settings()
 
 logging.basicConfig(
@@ -23,6 +24,7 @@ app = FastAPI(
 )
 
 app.include_router(research_memory_router)
+app.include_router(reports_router)
 
 
 @app.get("/", tags=["System"])

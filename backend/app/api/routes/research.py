@@ -1,8 +1,3 @@
-from backend.app.schemas.knowledge_gap import (
-    KnowledgeGapRequest,
-    KnowledgeGapResult,
-)
-from backend.app.agents.knowledge_gap import KnowledgeGapAgent
 
 import logging
 
@@ -14,49 +9,49 @@ from backend.app.agents.planner import (
     PlanningAgent,
     PlanningAgentError,
 )
-from backend.app.agents.contradiction import (
-    ContradictionAgent,
-)
+from backend.app.agents.contradiction import ContradictionAgent
 from backend.app.agents.credibility import CredibilityAssessmentAgent
+from backend.app.agents.knowledge_gap import KnowledgeGapAgent
+from backend.app.agents.verification import ClaimVerificationAgent
+
+from backend.app.api.dependencies import get_llm_provider
+
+from backend.app.graph.workflow import run_full_research_workflow
+
+from backend.app.providers.academic.factory import create_discovery_service
+from backend.app.providers.llm.base import LLMProvider, LLMProviderError
+
 from backend.app.schemas.credibility import (
     CredibilityAssessmentRequest,
     CredibilityAssessmentResult,
 )
-
 from backend.app.schemas.contradiction import (
     ContradictionRequest,
     ContradictionResult,
-)
-from backend.app.agents.verification import (
-    ClaimVerificationAgent,
-)
-from backend.app.schemas.verification import (
-    VerificationRequest,
-    VerificationResult,
-)
-from backend.app.api.dependencies import get_llm_provider
-from backend.app.graph.workflow import (
-    run_full_research_workflow,
-)
-from backend.app.providers.academic.factory import (
-    create_discovery_service,
-)
-from backend.app.providers.llm.base import (
-    LLMProvider,
-    LLMProviderError,
 )
 from backend.app.schemas.evidence import (
     EvidenceExtractionRequest,
     EvidenceExtractionResult,
 )
+from backend.app.schemas.knowledge_gap import (
+    KnowledgeGapRequest,
+    KnowledgeGapResult,
+)
+from backend.app.schemas.report import ReportGenerationRequest
 from backend.app.schemas.research import (
     DiscoveryRequest,
     DiscoveryResult,
     ResearchPlan,
     ResearchRequest,
 )
+from backend.app.schemas.verification import (
+    VerificationRequest,
+    VerificationResult,
+)
+
 from backend.app.services.discovery import AcademicDiscoveryService
 from backend.app.services.document_processing import DocumentProcessingService
+from backend.app.services.report_generation import ResearchReportGenerator
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +59,8 @@ router = APIRouter(
     prefix="/api/v1/research",
     tags=["Research"],
 )
+
+report_generator = ResearchReportGenerator()
 
 
 def get_discovery_service() -> AcademicDiscoveryService:
@@ -102,9 +99,7 @@ async def create_research_plan(
 @router.post("/discover", response_model=DiscoveryResult)
 async def discover_research_papers(
     request: DiscoveryRequest,
-    service: AcademicDiscoveryService = Depends(
-        get_discovery_service
-    ),
+    service: AcademicDiscoveryService = Depends(get_discovery_service),
 ):
     agent = DiscoveryAgent(service=service)
     result = await agent.run(request)
@@ -130,10 +125,7 @@ async def extract_research_evidence(
     request: EvidenceExtractionRequest,
     provider: LLMProvider = Depends(get_llm_provider),
 ):
-    """
-    Extract evidence from documents that have already been processed.
-    """
-
+    """Extract evidence from documents that have already been processed."""
     agent = EvidenceExtractionAgent(provider)
 
     try:
@@ -157,6 +149,7 @@ async def extract_research_evidence(
 @router.post("/start")
 async def start_research(
     request: ResearchRequest,
+    include_report: bool = False,
     provider: LLMProvider = Depends(get_llm_provider),
     discovery_service: AcademicDiscoveryService = Depends(
         get_discovery_service
@@ -166,7 +159,10 @@ async def start_research(
     ),
 ):
     """
-    Run planning, discovery, PDF processing and evidence extraction.
+    Run the complete research workflow.
+
+    Set include_report=true to generate an evidence-traceable report
+    as part of the workflow response.
     """
 
     try:
@@ -209,23 +205,45 @@ async def start_research(
             },
         )
 
-    return {
-    "topic": state["topic"],
-    "current_agent": state.get("current_agent"),
-    "research_plan": state.get("research_plan"),
-    "discovery_result": state.get("discovery_result"),
-    "document_results": state.get("document_results"),
-    "evidence_result": state.get("evidence_result"),
-    "verification_result": state.get(
-        "verification_result"
-    ),
-    "contradiction_result": state.get(
-    "contradiction_result"
-),
-    "credibility_result": state.get("credibility_result"),
+    response = {
+        "topic": state["topic"],
+        "current_agent": state.get("current_agent"),
+        "research_plan": state.get("research_plan"),
+        "discovery_result": state.get("discovery_result"),
+        "document_results": state.get("document_results"),
+        "evidence_result": state.get("evidence_result"),
+        "verification_result": state.get("verification_result"),
+        "contradiction_result": state.get("contradiction_result"),
+        "credibility_result": state.get("credibility_result"),
         "knowledge_gap_result": state.get("knowledge_gap_result"),
-    "warnings": state.get("errors", []),
-}
+        "warnings": state.get("errors", []),
+    }
+
+    if include_report:
+        try:
+            report_request = ReportGenerationRequest(
+                topic=state["topic"],
+                research_plan=state.get("research_plan"),
+                discovery_result=state.get("discovery_result"),
+                evidence_result=state.get("evidence_result"),
+                verification_result=state.get("verification_result"),
+                contradiction_result=state.get("contradiction_result"),
+                credibility_result=state.get("credibility_result"),
+                knowledge_gap_result=state.get("knowledge_gap_result"),
+            )
+
+            response["report"] = report_generator.generate(report_request)
+
+        except Exception:
+            logger.exception("Research workflow report generation failed")
+            raise HTTPException(
+                status_code=500,
+                detail="The research report could not be generated.",
+            )
+
+    return response
+
+
 @router.post(
     "/verify-claims",
     response_model=VerificationResult,
@@ -234,22 +252,18 @@ async def verify_claims(
     request: VerificationRequest,
     provider: LLMProvider = Depends(get_llm_provider),
 ) -> VerificationResult:
-    agent = ClaimVerificationAgent(
-        provider=provider
-    )
+    agent = ClaimVerificationAgent(provider=provider)
 
     try:
         return await agent.run(request)
 
     except Exception:
-        logger.exception(
-            "Claim verification endpoint failed."
-        )
-
+        logger.exception("Claim verification endpoint failed")
         raise HTTPException(
             status_code=500,
             detail="Claim verification failed.",
         )
+
 
 @router.post(
     "/assess-credibility",
@@ -260,8 +274,10 @@ async def assess_research_credibility(
 ) -> CredibilityAssessmentResult:
     """Run deterministic credibility assessment without an LLM call."""
     agent = CredibilityAssessmentAgent()
+
     try:
         return await agent.run(request)
+
     except Exception:
         logger.exception("Credibility assessment endpoint failed")
         raise HTTPException(
@@ -276,26 +292,20 @@ async def assess_research_credibility(
 )
 async def detect_contradictions(
     request: ContradictionRequest,
-    provider: LLMProvider = Depends(
-        get_llm_provider
-    ),
+    provider: LLMProvider = Depends(get_llm_provider),
 ) -> ContradictionResult:
-    agent = ContradictionAgent(
-        provider=provider
-    )
+    agent = ContradictionAgent(provider=provider)
 
     try:
         return await agent.run(request)
 
     except Exception:
-        logger.exception(
-            "Contradiction detection endpoint failed."
-        )
-
+        logger.exception("Contradiction detection endpoint failed")
         raise HTTPException(
             status_code=500,
             detail="Contradiction detection failed.",
         )
+
 
 @router.post(
     "/detect-knowledge-gaps",
@@ -307,9 +317,6 @@ async def detect_knowledge_gaps(
     """
     Identify observed knowledge gaps and generate
     prioritized research opportunities.
-
-    This endpoint performs deterministic analysis
-    without additional LLM or external API calls.
     """
     agent = KnowledgeGapAgent()
 
@@ -317,9 +324,7 @@ async def detect_knowledge_gaps(
         return await agent.run(request)
 
     except Exception:
-        logger.exception(
-            "Knowledge gap detection endpoint failed."
-        )
+        logger.exception("Knowledge gap detection endpoint failed")
         raise HTTPException(
             status_code=500,
             detail="Knowledge gap detection failed.",
